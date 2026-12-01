@@ -110,7 +110,7 @@ def check_session_expiry(session_value: str):
 def parse_accounts() -> list[dict]:
     """
     解析多账号配置。优先读取 ACCOUNTS 环境变量，
-    支持 "USER_ID:SESSION:SECRET_NAME" 逐行格式，也支持 JSON 数组格式。
+    支持 "USER_ID:SESSION:SECRET_NAME[:ACCESS_TOKEN]" 逐行格式，也支持 JSON 数组格式。
     未设置 ACCOUNTS 时，退化为单账号模式（读取 USER_ID / SESSION）。
 
     返回: [{"user_id": str, "session": str, "secret_name": str}, ...]
@@ -146,8 +146,9 @@ def parse_accounts() -> list[dict]:
                 continue
             uid, sess = parts[0], parts[1]
             secret_name = parts[2] if len(parts) >= 3 and parts[2] else f"SESSION_{idx}"
-            if uid and sess:
-                accounts.append({"user_id": uid, "session": sess, "secret_name": secret_name, "access_token": ""})
+            token = ":".join(parts[3:]) if len(parts) >= 4 else ""
+            if uid and (sess or token):
+                accounts.append({"user_id": uid, "session": sess, "secret_name": secret_name, "access_token": token})
 
         if accounts:
             return accounts
