@@ -465,21 +465,18 @@ def run_checkin_for_account(account: dict, waf_cookies: dict, now_str: str) -> s
 
     # ---------- 检查 Session 有效期 ----------
     if access_token:
+        # 令牌模式没有 Session 可查，直接给出认证状态，跳过整段有效期逻辑
         session_status = "✅ 使用访问令牌认证"
-        remaining_days, need_update = None, False
     else:
         remaining_days, need_update = check_session_expiry(session_value)
-
-    session_status = session_status if access_token else ""
-    if need_update:
-        log("WARN", f"账号 {user_id} 的 Session 即将过期，尝试更新 GitHub Secret {secret_name}...")
-        success = update_github_secret(secret_name, session_value)
-        if success:
-            session_status = f"✅ Session 已自动更新（剩余 {remaining_days:.1f} 天）" if remaining_days else "✅ Session 已自动更新"
-        else:
-            session_status = f"⚠️ Session 剩余 {remaining_days:.1f} 天，Secret 更新失败，请手动更新" if remaining_days else "⚠️ Session 需手动更新"
-    else:
-        if remaining_days is not None:
+        if need_update:
+            log("WARN", f"账号 {user_id} 的 Session 即将过期，尝试更新 GitHub Secret {secret_name}...")
+            success = update_github_secret(secret_name, session_value)
+            if success:
+                session_status = f"✅ Session 已自动更新（剩余 {remaining_days:.1f} 天）" if remaining_days else "✅ Session 已自动更新"
+            else:
+                session_status = f"⚠️ Session 剩余 {remaining_days:.1f} 天，Secret 更新失败，请手动更新" if remaining_days else "⚠️ Session 需手动更新"
+        elif remaining_days is not None:
             session_status = f"✅ Session 有效（剩余 {remaining_days:.1f} 天）"
         else:
             session_status = "⚠️ Session 有效期未知"
