@@ -464,9 +464,13 @@ def run_checkin_for_account(account: dict, waf_cookies: dict, now_str: str) -> s
         log("INFO", f"余额未变化: {first_balance}")
 
     # ---------- 检查 Session 有效期 ----------
-    remaining_days, need_update = check_session_expiry(session_value)
+    if access_token:
+        session_status = "✅ 使用访问令牌认证"
+        remaining_days, need_update = None, False
+    else:
+        remaining_days, need_update = check_session_expiry(session_value)
 
-    session_status = ""
+    session_status = session_status if access_token else ""
     if need_update:
         log("WARN", f"账号 {user_id} 的 Session 即将过期，尝试更新 GitHub Secret {secret_name}...")
         success = update_github_secret(secret_name, session_value)
