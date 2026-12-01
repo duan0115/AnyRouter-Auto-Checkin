@@ -126,9 +126,10 @@ def parse_accounts() -> list[dict]:
                 for idx, item in enumerate(parsed, start=1):
                     uid = str(item.get("user_id", "")).strip()
                     sess = str(item.get("session", "")).strip()
+                    token = str(item.get("access_token", "")).strip()
                     secret_name = str(item.get("secret_name") or f"SESSION_{idx}").strip()
-                    if uid and sess:
-                        accounts.append({"user_id": uid, "session": sess, "secret_name": secret_name})
+                    if uid and (sess or token):
+                        accounts.append({"user_id": uid, "session": sess, "secret_name": secret_name, "access_token": token})
                 if accounts:
                     return accounts
         except (json.JSONDecodeError, AttributeError, TypeError):
@@ -146,7 +147,7 @@ def parse_accounts() -> list[dict]:
             uid, sess = parts[0], parts[1]
             secret_name = parts[2] if len(parts) >= 3 and parts[2] else f"SESSION_{idx}"
             if uid and sess:
-                accounts.append({"user_id": uid, "session": sess, "secret_name": secret_name})
+                accounts.append({"user_id": uid, "session": sess, "secret_name": secret_name, "access_token": ""})
 
         if accounts:
             return accounts
@@ -154,7 +155,7 @@ def parse_accounts() -> list[dict]:
 
     # 单账号模式（兼容旧配置）
     if USER_ID and SESSION:
-        accounts.append({"user_id": USER_ID, "session": SESSION, "secret_name": "SESSION"})
+        accounts.append({"user_id": USER_ID, "session": SESSION, "secret_name": "SESSION", "access_token": os.getenv("ACCESS_TOKEN") or ""})
 
     return accounts
 
@@ -260,9 +261,9 @@ def get_waf_cookies() -> dict:
     return waf_cookies
 
 # API 调用
-def build_headers(user_id: str) -> dict:
+def build_headers(user_id: str, access_token: str = "") -> dict:
     """构建 API 请求头"""
-    return {
+    headers = {
         "User-Agent": (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
@@ -278,6 +279,9 @@ def build_headers(user_id: str) -> dict:
         "Sec-Fetch-Site": "same-origin",
         "new-api-user": user_id,
     }
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+    return headers
 
 def get_user_info(session: requests.Session, headers: dict) -> dict | None:
     """
@@ -377,16 +381,21 @@ def run_checkin_for_account(account: dict, waf_cookies: dict, now_str: str) -> s
     log("INFO", "-" * 50)
     log("INFO", f"开始处理账号 用户 ID: {user_id} (Secret: {secret_name})")
 
-    if not session_value:
-        log("ERROR", f"账号 {user_id} 的 SESSION 未配置")
-        return f"❌ 账户 {user_id}：SESSION 未配置\n"
+    # 访问令牌：优先用账号配置里的 access_token，否则按 Secret 名推导环境变量
+    # （SESSION_1 → ACCESS_TOKEN_1，SESSION → ACCESS_TOKEN）
+    access_token = (account.get("access_token") or "").strip() or (os.getenv(secret_name.replace("SESSION", "ACCESS_TOKEN")) or "").strip()
+
+    if not session_value and not access_token:
+        log("ERROR", f"账号 {user_id} 的 SESSION / ACCESS_TOKEN 均未配置")
+        return f"❌ 账户 {user_id}：SESSION / ACCESS_TOKEN 均未配置\n"
 
     # ---------- 构建 HTTP Session ----------
     http_session = requests.Session()
 
     all_cookies = {}
     all_cookies.update(waf_cookies)
-    all_cookies["session"] = session_value
+    if session_value:
+        all_cookies["session"] = session_value
     all_cookies["user_id"] = user_id
 
     for name, value in all_cookies.items():
@@ -394,7 +403,9 @@ def run_checkin_for_account(account: dict, waf_cookies: dict, now_str: str) -> s
 
     log("INFO", f"已设置 {len(all_cookies)} 个 Cookie: {list(all_cookies.keys())}")
 
-    headers = build_headers(user_id)
+    headers = build_headers(user_id, access_token)
+    if access_token:
+        log("INFO", "已启用访问令牌认证 (Authorization: Bearer)")
 
     # ---------- 验证登录状态并获取初始余额 ----------
     log("INFO", "通过 API 验证登录状态...")
