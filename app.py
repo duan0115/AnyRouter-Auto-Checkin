@@ -319,19 +319,35 @@ def get_user_info(session: requests.Session, headers: dict) -> dict | None:
 
     return None
 
+# 签到接口候选路径（新版站点改名后逐个尝试，404 自动换下一个）
+CHECKIN_PATHS = ["/api/user/checkin", "/api/user/sign_in"]
+
+
 def do_check_in(session: requests.Session, headers: dict) -> bool:
     """
-    调用签到接口 POST /api/user/sign_in
+    调用签到接口。依次尝试 CHECKIN_PATHS 中的路径，
+    某个路径返回 404 时自动尝试下一个；任一路径签到成功（或今日已签到）即返回 True。
     """
-    url = f"{SITE_URL}/api/user/sign_in"
-
     checkin_headers = headers.copy()
     checkin_headers["Content-Type"] = "application/json"
     checkin_headers["X-Requested-With"] = "XMLHttpRequest"
 
+    for path in CHECKIN_PATHS:
+        if _try_check_in_path(session, checkin_headers, path):
+            return True
+    return False
+
+
+def _try_check_in_path(session: requests.Session, checkin_headers: dict, path: str) -> bool:
+    url = f"{SITE_URL}{path}"
+
     try:
         resp = session.post(url, headers=checkin_headers, timeout=30)
-        log("INFO", f"签到接口响应: HTTP {resp.status_code}")
+        log("INFO", f"签到接口响应: HTTP {resp.status_code} ({path})")
+
+        if resp.status_code == 404:
+            log("WARN", f"签到路径 {path} 不存在 (404)，尝试下一个")
+            return False
 
         if resp.status_code == 200:
             try:
